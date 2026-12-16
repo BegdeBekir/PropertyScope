@@ -7,10 +7,10 @@
 
     <groupId>io.github.begdebekir</groupId>
     <artifactId>propertyscope</artifactId>
-    <version>2.0.0</version>
+    <version>2.1.0</version>
     <packaging>jar</packaging>
     <name>PropertyScope</name>
-    <description>Find over-exposed and mass-assignable JSON object properties (OWASP API3:2023)</description>
+    <description>Mass assignment proven by read-back; data exposure judged against the app's client code</description>
     <url>https://github.com/BegdeBekir/PropertyScope</url>
 
     <licenses>

@@ -2,7 +2,7 @@
 
 # PropertyScope
 
-**Object-property-level authorization testing (OWASP API3:2023), learned from the application's own JSON objects.**
+**Proves mass assignment by reading the object back, and flags sensitive JSON properties the application's own client code never uses (OWASP API3:2023).**
 
 [![build](https://github.com/BegdeBekir/PropertyScope/actions/workflows/build.yml/badge.svg)](https://github.com/BegdeBekir/PropertyScope/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/BegdeBekir/PropertyScope?label=release&color=orange)](https://github.com/BegdeBekir/PropertyScope/releases/latest)
@@ -16,35 +16,34 @@
 
 ---
 
-PropertyScope tests **object-property-level authorization** (OWASP API3:2023), learning the model from the
-application's own traffic. Passively it builds, per endpoint, the set of properties each JSON response returns, and an
-index of the property names the application's **own JavaScript and HTML templates** actually use. A property the API
-returns that **no client code ever reads** — and whose name is sensitive — is reported as excessive data exposure. On
-an explicit action it proves **mass assignment** by injecting properties the client never sends and **reading the
-object back with the same session**, so only a property that actually persisted is reported.
+PropertyScope (Mass Assignment & Excessive Data Exposure Tester) tests **object-property-level authorization**
+(OWASP API3:2023) using only what the application itself reveals. It takes mass-assignment candidates **from the
+application's own objects** — properties the read model returns but the write never sends — never from a word list, and
+it proves a finding by **reading the object back with the same session**: a value that is only echoed in the write
+response is not a finding. Passively, it indexes the property names the application's **own JavaScript and HTML**
+use, and reports a sensitive property as excessive data exposure only when no observed client code reads it.
 
 ## Features
 
-- **Object-model learner (passive)**: from in-scope JSON responses it builds endpoint templates (ids normalised to `{id}`), the property paths they return, types and samples.
-- **Front-end usage index (passive)**: the property names referenced by the application's own JavaScript and HTML templates (member access, bracket access, destructuring, template bindings).
-- **Excessive data exposure**: a sensitive property that the API returns but no observed client code uses (password/hash, token, secret, MFA/OTP seed, SSN, card/IBAN, role/isAdmin/permissions, and other users' contact details inside list responses). Reported only after client code has been observed, so an incomplete capture does not cause false positives.
-- **Verified mass assignment**: candidate properties are learned from the object itself (present in the read model, absent from the write body); a type-appropriate changed value is injected (boolean flip, distinctive number, marker string), isolated by bisection, and the object is **read back with the same session**. Value persisted = **CONFIRMED** (High for privilege/ownership/financial properties, else Medium); value only echoed in the write response = **"echoed only"**, which is not a finding.
-- **Safe by default**: the mass-assignment test runs only on an explicit context-menu action, obeys scope, has a request delay, and **restores original values** afterwards.
+- **Verified mass assignment**: candidates are learned from the object itself (present in the read model, absent from the write body, privilege/ownership/financial or named by you); a type-appropriate changed value is injected (boolean flip, distinctive number, marker string), isolated by bisection, and the object is **read back with the same session**. Value persisted = **CONFIRMED** (High for privilege/ownership/financial properties, else Medium); value only echoed in the write response = **"echoed only"**, which is not a finding. No property name is ever guessed.
+- **Excessive data exposure against the app's own client code** (passive scan check): a sensitive property (password/hash, token, secret, MFA/OTP seed, SSN, card/IBAN, role/isAdmin/permissions, and other users' contact details inside list responses) that the API returns but **no observed JavaScript or HTML of the application uses**. Withheld until client code has been observed, so an incomplete capture does not cause false positives. No request is sent.
+- **Object-model learner**: from in-scope JSON responses it builds endpoint templates (ids normalised to `{id}`), the property paths they return, types and samples; a front-end usage index covers member access, bracket access, destructuring and template bindings. Learning works from the Proxy (Community) and from Burp's passive scanner (Professional).
+- **Safe by default**: the mass-assignment test runs on an explicit context-menu action, has a request delay, and **restores original values** afterwards; an incomplete restore is shown in the table and logged. An opt-in active scan check (off by default) runs the same engine on PUT/PATCH requests only, only while restore is on, with a bounded number of candidates.
 - **Property matrix** (endpoint template × property → returned / used-by-client / writable), exportable as HTML / Markdown / CSV; results table with evidence, Burp scanner issues, and project persistence.
 
 ## Compared with similar extensions
 
-The "OWASP API Security Top 10 Scanner" tests mass assignment by trying a generic / AI-guessed list of property names and reading the write response; Param Miner guesses hidden parameter names. PropertyScope does neither — guessing is dropped.
+PropertyScope takes mass-assignment candidates from the application's own objects and proves each one by reading the object back; it never guesses property names.
 
-- It **learns candidate properties from the application's own objects** (present in the read model, absent from the write body), so it tries the names this API actually uses, not a generic dictionary.
-- It **proves mass assignment by reading the object back with the same session**, so a property merely echoed in the write response is reported as "echoed only" and is **not** a finding — the common false positive those tools produce.
-- It adds **front-end-usage analysis**: an excessive-data-exposure finding requires that **no observed client JavaScript or HTML uses the property**, and is withheld until client code has been seen, which neither rival does.
+- **Candidates come from the object itself** (present in the read model, absent from the write body), so it tests the properties this API actually has. The "OWASP API Security Top 10 Scanner" tries a generic, guessed list of property names; Param Miner guesses hidden parameter names. PropertyScope does no dictionary guessing at all.
+- **Proof by read-back with the same session**: a property merely echoed in the write response is reported as "echoed only" and is **not** a finding — the common false positive of tools that read only the write response. Original values are restored afterwards.
+- **Exposure judged against the application's own client code**: an excessive-data-exposure finding requires that no observed JavaScript or HTML of the application uses the property, and is withheld until client code has been seen. Neither rival analyses front-end usage.
 
 ## How it works
 
 1. Browse the application through Burp so its JSON responses and its JavaScript / HTML load into Proxy. PropertyScope learns the object models and the client's property usage automatically.
-2. Sensitive properties returned but never used by the client are listed as **EXPOSURE** rows (and Burp issues).
-3. To test writes, right-click a POST/PUT/PATCH request with a JSON body → **PropertyScope: test mass assignment**.
+2. Sensitive properties returned but never used by the client are listed as **EXPOSURE** rows, and Burp's passive scanner reports them as issues (Professional).
+3. To test writes, right-click a POST/PUT/PATCH request with a JSON body → **PropertyScope: test mass assignment**. Optionally let active scans run the same test on PUT/PATCH requests.
 
 | Verdict | Meaning |
 |---|---|
@@ -52,7 +51,8 @@ The "OWASP API Security Top 10 Scanner" tests mass assignment by trying a generi
 | **CONFIRMED (persisted)** | An injected property the client never sends was written and survived a read-back as the same user. |
 | **echoed only** | The write response reflected the injected property, but a read-back shows it was not stored (not a finding). |
 | **not writable** | The candidate was rejected — the server enforces the property. |
-| **UNVERIFIABLE** | The object could not be read back to decide. |
+| **UNVERIFIABLE** | The object could not be read back to decide, or the read-back setting is invalid. |
+| **restore incomplete** | An original value could not be written back; check the object manually. |
 
 ## Installation
 
@@ -71,26 +71,28 @@ The "OWASP API Security Top 10 Scanner" tests mass assignment by trying a generi
 ## Usage
 
 1. Log in and use the application through Burp (as a normal user) so that its API responses **and** its front-end JavaScript/HTML are captured in Proxy.
-2. Open the **PropertyScope** tab to see learned endpoints, the exposure findings, and the property matrix (Export property matrix…).
+2. Open the **PropertyScope** tab to see learned endpoints, the exposure findings, and the property matrix (Export property matrix…). The status line counts tested writes, confirmed findings and errors (details in the extension's Errors tab).
 3. To test a write, right-click the POST/PUT/PATCH request → **PropertyScope: test mass assignment**. Red rows are confirmed, read-back-verified findings.
-4. Use *Read-back URL / path* to pin the GET that returns the object when it cannot be derived (e.g. a POST that creates a resource), and *Extra candidate properties* to add names specific to the target.
+4. Use *Read-back URL / path* to pin the GET that returns the object when it is not the write's own path (e.g. a POST that creates a resource), and *Extra candidate properties* to also test other properties of the read model.
 5. Original values are restored after each test; adjust the request delay for rate-limited targets.
+6. Optional (Professional): tick *Also run the mass-assignment test in active scans* to let Burp's scanner test PUT/PATCH requests. It changes your own object during the scan and restores it, so it is off by default.
 
 ## Settings
 
-- **Learn object models & client usage from proxy traffic** — the passive learner (on by default); **In-scope traffic only** restricts it to Burp's scope.
+- **Learn object models & client usage from traffic** — the learner (on by default); **In-scope traffic only** restricts it to Burp's scope.
 - **Report confirmed findings as Burp issues**, **Restore original values after a mass-assignment test**.
-- **Read-back URL / path** — optional; pin the exact GET used to read an object back.
-- **Extra candidate properties** — comma-separated property names to treat as mass-assignment candidates in addition to the built-in privilege/ownership/financial set.
+- **Also run the mass-assignment test in active scans** — off by default; PUT/PATCH with a JSON object body only, only while restore is on, at most 16 candidates per request.
+- **Read-back URL / path** — optional; an absolute path or full http(s) URL of the GET used to read an object back. An invalid value is shown in red and tests are reported as UNVERIFIABLE until it is fixed.
+- **Extra candidate properties** — comma-separated names of read-model properties to test in addition to privilege/ownership/financial ones. Names that are not property identifiers are shown in red and skipped.
 - **Delay between requests (ms)**.
 
-Scanner issues need Burp Suite Professional; the learner, the results table, the matrix export and reports all work in Community.
+Scanner issues and the scan checks need Burp Suite Professional; the learner, the manual test, the results table, the matrix export and reports all work in Community.
 
 Settings are stored with Burp's extension preferences and survive restarts.
 
 ## Reported issues
 
-Excessive data exposure: sensitive property not used by the client (Medium) — a sensitive property the API returns that no observed client code uses.
+Excessive data exposure: sensitive property not used by the client (Medium) — a sensitive property the API returns that no observed client code uses (passive scan check).
 Mass assignment: property writable although the client never sends it (High for privilege/ownership/financial properties, otherwise Medium) — proven by reading the object back with the same session.
 
 Every issue includes a full description, remediation advice and highlighted request/response evidence.
@@ -160,18 +162,18 @@ build.sh / build.ps1                         one-command build without Maven
 | [WriteProof](https://github.com/BegdeBekir/WriteProof) | Verify broken access control on writes (POST/PUT/PATCH/DELETE) by reading the resource back |
 | [SessionLifecycle](https://github.com/BegdeBekir/SessionLifecycle) | Verify sessions/tokens die on logout, password change, expiry, fixation and refresh reuse |
 | [ScopeMatrix](https://github.com/BegdeBekir/ScopeMatrix) | Test if an API enforces OAuth token scope, audience, client and expiry (token × endpoint) |
-| [ForbiddenMapper](https://github.com/BegdeBekir/ForbiddenMapper) | Map the content behind a 401/403 and find children where access control is not enforced |
-| [InputTrail](https://github.com/BegdeBekir/InputTrail) | Map where an input resurfaces across the app: stored XSS and CSV injection sinks |
+| [ForbiddenMapper](https://github.com/BegdeBekir/ForbiddenMapper) | Map what exists behind a 401/403 and find children where access control is missing |
+| [InputTrail](https://github.com/BegdeBekir/InputTrail) | Second-order sink mapper: where stored input resurfaces, for stored XSS and CSV injection |
 | [TemplateTrap](https://github.com/BegdeBekir/TemplateTrap) | SSTI detection and template-engine fingerprinting |
 | [SSRF-Pivot](https://github.com/BegdeBekir/SSRF-Pivot) | Map what a confirmed SSRF can reach and test whether its URL filter is consistent |
-| **PropertyScope** (this one) | Find over-exposed and mass-assignable JSON object properties (OWASP API3:2023) |
+| **PropertyScope** (this one) | Mass assignment proven by read-back; data exposure judged against the app's client code |
 | [ResetPoison](https://github.com/BegdeBekir/ResetPoison) | Prove password-reset link poisoning with Burp Collaborator, one host input at a time |
 | [CacheKey-Mapper](https://github.com/BegdeBekir/CacheKey-Mapper) | Map what a web cache keys on: params, query, path case, slash, Host port, headers, TTL |
 | [RaceForge](https://github.com/BegdeBekir/RaceForge) | Find race candidates, confirm races by state read-back, test attempt-limit bypass races |
 | [GraphQL-AccessMatrix](https://github.com/BegdeBekir/GraphQL-AccessMatrix) | Role-based access-control matrix for GraphQL operations, fields and Relay objects |
 | [ChunkHunter](https://github.com/BegdeBekir/ChunkHunter) | Find and read the SPA JavaScript chunks your browser never loaded (webpack, Vite, Next.js) |
 | [TakeoverWatch](https://github.com/BegdeBekir/TakeoverWatch) | Subdomain takeover detection (CNAME + fingerprints) |
-| [UploadExposure](https://github.com/BegdeBekir/UploadExposure) | Audit stored uploads: access control, predictable names, headers, EXIF, signed URLs |
+| [UploadExposure](https://github.com/BegdeBekir/UploadExposure) | Audit the stored upload: who can read it, guessable names, serving headers, signed URLs |
 
 ## Legal disclaimer
 

@@ -105,6 +105,41 @@ public final class SelfTest {
         T.check("no echo when response does not contain the value",
                 !MassAssign.present("{\"ok\":true}", "role", "admin"));
 
+        // ---- extension name (BApp Store: descriptive suffix)
+        T.check("name has a descriptive suffix", PropertyScopeExtension.NAME.startsWith("PropertyScope \u2013 ")
+                && PropertyScopeExtension.NAME.contains("Mass Assignment"));
+        T.eq("tab keeps the short name", "PropertyScope", PropertyScopeExtension.TAB);
+
+        // ---- settings validation
+        T.check("blank read-back is valid", PropertyScopeExtension.readBackProblem("") == null);
+        T.check("absolute path read-back is valid", PropertyScopeExtension.readBackProblem("/api/items/1") == null);
+        T.check("full URL read-back is valid", PropertyScopeExtension.readBackProblem("https://h.example/api/me") == null);
+        T.check("relative read-back is invalid", PropertyScopeExtension.readBackProblem("api/me") != null);
+        T.check("URL without host is invalid", PropertyScopeExtension.readBackProblem("https:///x") != null);
+        T.check("read-back with spaces is invalid", PropertyScopeExtension.readBackProblem("/a b") != null);
+        T.eq("invalid candidate names listed", List.of("bad name", "1x"), PropertyScopeExtension.invalidNames("role, bad name, 1x, owner_id"));
+        T.check("valid candidate names accepted", PropertyScopeExtension.invalidNames("role, owner_id, $ref, a.b-c").isEmpty());
+        PropertyScopeExtension.Settings st = new PropertyScopeExtension.Settings(true, true, true, true, "api/me",
+                "tier, bad name", 0, false);
+        T.check("settings snapshot reports both problems", st.problems().size() == 2);
+        T.check("invalid read-back makes the snapshot unverifiable", !st.readBackValid());
+        T.check("custom set keeps valid names only", st.customSet().contains("tier") && !st.customSet().contains("bad name"));
+        T.check("defaults are valid", PropertyScopeExtension.Settings.DEFAULTS.problems().isEmpty());
+        T.check("active-scan mass assignment is off by default", !PropertyScopeExtension.Settings.DEFAULTS.scanMass());
+
+        // ---- bounded caches
+        Map<String, String> capped = new java.util.HashMap<>();
+        T.check("put under the cap", PropertyScopeExtension.putCapped(capped, "a", "1", 2));
+        T.check("put second under the cap", PropertyScopeExtension.putCapped(capped, "b", "1", 2));
+        T.check("new key over the cap refused", !PropertyScopeExtension.putCapped(capped, "c", "1", 2) && capped.size() == 2);
+        T.check("existing key updated at the cap", PropertyScopeExtension.putCapped(capped, "a", "2", 2) && "2".equals(capped.get("a")));
+
+        // ---- what the recorder hands to the worker
+        T.check("JSON GET is learnable", PropertyScopeExtension.learnable("GET", burp.api.montoya.http.message.MimeType.JSON));
+        T.check("JSON POST is not learned as a read model", !PropertyScopeExtension.learnable("POST", burp.api.montoya.http.message.MimeType.JSON));
+        T.check("script is learnable", PropertyScopeExtension.learnable("GET", burp.api.montoya.http.message.MimeType.SCRIPT));
+        T.check("images are ignored", !PropertyScopeExtension.learnable("GET", burp.api.montoya.http.message.MimeType.IMAGE_PNG));
+
         T.done();
     }
 }
